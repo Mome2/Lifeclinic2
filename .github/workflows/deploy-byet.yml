@@ -148,22 +148,22 @@ jobs:
           Path(os.environ["RUNNER_TEMP"], "byethost-release", "app", ".env").write_text(env_file)
           PY
 
-      - name: Upload Laravel application files over FTPS
+      - name: Upload Laravel application files over FTP
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:
           server: ${{ secrets.FTP_SERVER }}
           username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
-          protocol: ftps
+          protocol: ftp
           local-dir: ${{ runner.temp }}/byethost-release/app/
           server-dir: ${{ secrets.FTP_SERVER_DIR }}lifeclinic-app/
 
-      - name: Upload public site files over FTPS
+      - name: Upload public site files over FTP
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:
           server: ${{ secrets.FTP_SERVER }}
           username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
-          protocol: ftps
+          protocol: ftp
           local-dir: ${{ runner.temp }}/byethost-release/public/
           server-dir: ${{ secrets.FTP_SERVER_DIR }}

@@ -30,7 +30,7 @@ In the repository's **Settings → Secrets and variables → Actions**, add thes
 
 Push to `main` or `master`, or run **Deploy to ByetHost** manually from the Actions tab. On the first run, download the `phpmyadmin-schema` artifact from that workflow run and import its SQL file into a **new, empty** database in phpMyAdmin. This includes the initial `admin` account, using `INITIAL_ADMIN_PASSWORD`; log in as username `admin`. Do not import that schema again on subsequent deploys; any future migrations must be applied through phpMyAdmin. The seeder is run only against a temporary database in GitHub Actions, not against the host database.
 
-The workflow expects FTPS support. Keep the `APP_KEY` unchanged between deploys, and never commit `.env` or paste FTP credentials into issues or chat. Ensure this host is appropriate for any patient information you store.
+The workflow uses plain FTP because this host rejected the FTPS upload data connection. Plain FTP does not encrypt the FTP password, application `.env` (including database credentials), or uploaded files while they travel between GitHub Actions and the host. Use this only if you accept that exposure; FTPS or SFTP is safer if the host offers a working option. Keep the `APP_KEY` unchanged between deploys, never commit `.env` or paste FTP credentials into issues or chat, and ensure the host is appropriate for any patient information you store.
 
 ## About Laravel
 
