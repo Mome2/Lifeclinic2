@@ -1,0 +1,171 @@
+name: Deploy to ByetHost
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: byethost-deploy
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: lifeclinic
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping --silent"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.2"
+          extensions: bcmath, ctype, fileinfo, mbstring, openssl, pdo_mysql, tokenizer, xml
+          coverage: none
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install PHP dependencies
+        run: composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader
+
+      - name: Build frontend assets
+        run: |
+          npm ci
+          npm run build
+
+      - name: Build fresh-database schema for phpMyAdmin
+        env:
+          APP_KEY: ${{ secrets.APP_KEY }}
+          INITIAL_ADMIN_PASSWORD: ${{ secrets.INITIAL_ADMIN_PASSWORD }}
+          DB_CONNECTION: mysql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          DB_DATABASE: lifeclinic
+          DB_USERNAME: root
+          DB_PASSWORD: root
+        run: |
+          test -n "$APP_KEY" || { echo "Set the APP_KEY repository secret first."; exit 1; }
+          test -n "$INITIAL_ADMIN_PASSWORD" || { echo "Set the INITIAL_ADMIN_PASSWORD repository secret first."; exit 1; }
+          php artisan migrate --force
+          php artisan db:seed --force
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq mysql-client
+          MYSQL_PWD=root mysqldump --host=127.0.0.1 --user=root \
+            --no-data --skip-add-drop-table --skip-comments lifeclinic \
+            > "$RUNNER_TEMP/lifeclinic-schema.sql"
+          MYSQL_PWD=root mysqldump --host=127.0.0.1 --user=root \
+            --no-create-info --skip-add-locks --skip-comments lifeclinic users \
+            >> "$RUNNER_TEMP/lifeclinic-schema.sql"
+
+      - name: Upload database schema artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: phpmyadmin-schema
+          path: ${{ runner.temp }}/lifeclinic-schema.sql
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Prepare upload package
+        env:
+          APP_KEY: ${{ secrets.APP_KEY }}
+          APP_URL: ${{ secrets.APP_URL }}
+          DB_HOST: ${{ secrets.DB_HOST }}
+          DB_PORT: ${{ secrets.DB_PORT }}
+          DB_DATABASE: ${{ secrets.DB_DATABASE }}
+          DB_USERNAME: ${{ secrets.DB_USERNAME }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+        run: |
+          set -euo pipefail
+          release="$RUNNER_TEMP/byethost-release"
+          mkdir -p "$release/app" "$release/public"
+          rsync -a --delete \
+            --exclude='.git/' \
+            --exclude='.github/' \
+            --exclude='node_modules/' \
+            --exclude='public/' \
+            --exclude='tests/' \
+            --exclude='.env' \
+            --exclude='database/database.sqlite' \
+            ./ "$release/app/"
+          rsync -a --delete public/ "$release/public/"
+          cp deploy/vistapanel/index.php "$release/public/index.php"
+          cp deploy/vistapanel/.htaccess "$release/app/.htaccess"
+
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          required = ("APP_KEY", "APP_URL", "DB_HOST", "DB_DATABASE", "DB_USERNAME", "DB_PASSWORD")
+          missing = [key for key in required if not os.environ.get(key)]
+          if missing:
+              raise SystemExit("Missing required GitHub secrets: " + ", ".join(missing))
+
+          values = {
+              "APP_NAME": "Lifeclinic",
+              "APP_ENV": "production",
+              "APP_KEY": os.environ["APP_KEY"],
+              "APP_DEBUG": "false",
+              "APP_URL": os.environ["APP_URL"],
+              "LOG_CHANNEL": "stack",
+              "LOG_LEVEL": "error",
+              "DB_CONNECTION": "mysql",
+              "DB_HOST": os.environ["DB_HOST"],
+              "DB_PORT": os.environ.get("DB_PORT") or "3306",
+              "DB_DATABASE": os.environ["DB_DATABASE"],
+              "DB_USERNAME": os.environ["DB_USERNAME"],
+              "DB_PASSWORD": os.environ["DB_PASSWORD"],
+              "SESSION_DRIVER": "file",
+              "CACHE_STORE": "file",
+              "QUEUE_CONNECTION": "sync",
+              "FILESYSTEM_DISK": "local",
+          }
+
+          def dotenv_quote(value):
+              return '"' + value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n") + '"'
+
+          env_file = "\n".join(f"{key}={dotenv_quote(value)}" for key, value in values.items()) + "\n"
+          Path(os.environ["RUNNER_TEMP"], "byethost-release", "app", ".env").write_text(env_file)
+          PY
+
+      - name: Upload Laravel application files over FTPS
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          protocol: ftps
+          local-dir: ${{ runner.temp }}/byethost-release/app/
+          server-dir: ${{ secrets.FTP_SERVER_DIR }}lifeclinic-app/
+
+      - name: Upload public site files over FTPS
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          protocol: ftps
+          local-dir: ${{ runner.temp }}/byethost-release/public/
+          server-dir: ${{ secrets.FTP_SERVER_DIR }}

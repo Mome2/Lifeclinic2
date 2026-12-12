@@ -7,6 +7,31 @@
 <a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
 </p>
 
+## Deploying to ByetHost VistaPanel
+
+The GitHub Actions workflow in `.github/workflows/deploy-byet.yml` builds the Laravel dependencies and frontend, then deploys over FTPS. It puts the Laravel application in a `lifeclinic-app` subdirectory protected by `.htaccess`, and publishes the contents of Laravel's `public/` directory to the FTP web root. The FTP account must be able to create both locations.
+
+In the repository's **Settings → Secrets and variables → Actions**, add these repository secrets:
+
+| Secret | Value |
+| --- | --- |
+| `FTP_SERVER` | FTP hostname shown in VistaPanel |
+| `FTP_USERNAME` | FTP username |
+| `FTP_PASSWORD` | FTP password |
+| `FTP_SERVER_DIR` | Web-root path, including a trailing slash (commonly `/htdocs/`; use `/` if FTP opens directly in `htdocs`) |
+| `APP_KEY` | Existing Laravel key, or generate one locally with `php artisan key:generate --show` |
+| `APP_URL` | Full HTTPS site URL |
+| `INITIAL_ADMIN_PASSWORD` | Strong initial admin password, at least 12 characters |
+| `DB_HOST` | MySQL hostname shown in VistaPanel |
+| `DB_PORT` | MySQL port, usually `3306` |
+| `DB_DATABASE` | Database name |
+| `DB_USERNAME` | Database username |
+| `DB_PASSWORD` | Database password |
+
+Push to `main` or `master`, or run **Deploy to ByetHost** manually from the Actions tab. On the first run, download the `phpmyadmin-schema` artifact from that workflow run and import its SQL file into a **new, empty** database in phpMyAdmin. This includes the initial `admin` account, using `INITIAL_ADMIN_PASSWORD`; log in as username `admin`. Do not import that schema again on subsequent deploys; any future migrations must be applied through phpMyAdmin. The seeder is run only against a temporary database in GitHub Actions, not against the host database.
+
+The workflow expects FTPS support. Keep the `APP_KEY` unchanged between deploys, and never commit `.env` or paste FTP credentials into issues or chat. Ensure this host is appropriate for any patient information you store.
+
 ## About Laravel
 
 Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
