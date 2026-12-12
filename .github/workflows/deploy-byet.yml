@@ -71,8 +71,6 @@ jobs:
           test -n "$INITIAL_ADMIN_PASSWORD" || { echo "Set the INITIAL_ADMIN_PASSWORD repository secret first."; exit 1; }
           php artisan migrate --force
           php artisan db:seed --force
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq mysql-client
           MYSQL_PWD=root mysqldump --host=127.0.0.1 --user=root \
             --no-data --skip-add-drop-table --skip-comments lifeclinic \
             > "$RUNNER_TEMP/lifeclinic-schema.sql"
